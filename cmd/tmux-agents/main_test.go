@@ -130,6 +130,36 @@ func TestQuestionMarkListsKeybindingsInAFixedBoxWithTooltips(t *testing.T) {
 	}
 }
 
+func TestTheWheelLeavesTheChatAloneUnderAMenu(t *testing.T) {
+	m, _, _ := newModel(t, "")
+	press(m, "down", "?") // the agent with a long chat, then the keybindings over it
+	offset, wanted := m.chat.Offset(), m.wanted
+	m.Update(tea.MouseWheelMsg{X: 60, Y: 5, Button: tea.MouseWheelUp})
+	if m.chat.Offset() != offset || m.wanted != wanted {
+		t.Errorf("the hidden chat scrolled: offset %d → %d, wanted %d → %d", offset, m.chat.Offset(), wanted, m.wanted)
+	}
+	press(m, "esc")
+	m.Update(tea.MouseWheelMsg{X: 60, Y: 5, Button: tea.MouseWheelUp})
+	if m.chat.Offset() >= offset {
+		t.Errorf("without the menu the wheel should scroll the chat: offset %d → %d", offset, m.chat.Offset())
+	}
+}
+
+func TestOneGitSummaryAtATime(t *testing.T) {
+	m, _, _ := newModel(t, "")
+	m.fetching = false // newModel dropped what Init started
+	m.changesDir = "/a"
+	first := m.fetchChanges()
+	m.changesDir = "/b" // another agent highlighted while /a's summary runs
+	if first == nil || m.fetchChanges() != nil {
+		t.Fatal("a second git summary started while the first ran")
+	}
+	m.Update(changesMsg{"/a", ""}) // once it arrives, the one asked for since starts
+	if !m.fetching || m.changesDir != "" {
+		t.Errorf("/b's summary did not start after /a's: fetching=%v pending=%q", m.fetching, m.changesDir)
+	}
+}
+
 func TestPromptsListsTasksAndJumpsToOne(t *testing.T) {
 	m, _, _ := newModel(t, "")
 	t0 := time.Now().Add(-2 * time.Hour).UTC()

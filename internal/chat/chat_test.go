@@ -115,6 +115,19 @@ func TestStepsAreOneLineUntilClicked(t *testing.T) {
 	}
 }
 
+func TestClicksBelowTheViewToggleNothing(t *testing.T) {
+	var c Chat
+	c.SetSize(40, 1)
+	c.Update([]transcript.Block{
+		{Key: "1", Icon: "∴", Summary: "Planning", Detail: "deep thoughts"},
+		{Key: "2", Icon: "⚙", Name: "bash", Summary: "ls", Detail: "```\nfile list\n```"},
+	}, nil, false, false)
+	c.ScrollBy(-10) // the view shows only the first step
+	if c.Toggle(1) || strings.Contains(plain(&c), "file list") {
+		t.Errorf("a click under the view expanded the step there:\n%s", plain(&c))
+	}
+}
+
 func TestTheStepBeingWrittenIsExpandedThenFolds(t *testing.T) {
 	var c Chat
 	c.SetSize(40, 20)
