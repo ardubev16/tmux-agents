@@ -192,3 +192,21 @@ EOF
     [ "$(grep -c '^go build' "$LOG")" = 2 ]
     run ! grep -q '^curl' "$LOG"
 }
+
+@test "close_agent: stops the agent's process group, never the shell, then closes the pane" {
+    # The pane's foreground process group and its command, as ps reports them.
+    printf '#!/bin/sh\ncase "$*" in *tpgid*) echo " $FG" ;; *comm*) echo "$FG_COMM" ;; esac\n' >"$BATS_TEST_TMPDIR/bin/ps"
+    chmod +x "$BATS_TEST_TMPDIR/bin/ps"
+    local -r stub='source "$1"; kill() { echo "kill $*" >>"$LOG"; [[ $1 != -0 ]]; }; close_agent %1'
+
+    FG=4242 FG_COMM=omp run bash -c "$stub" _ "$MAIN"
+    [ "$status" -eq 0 ]
+    grep -qx 'kill -TERM -- -4242' "$LOG"
+    grep -qx 'tmux kill-pane -t %1' "$LOG"
+
+    : >"$LOG"
+    FG=4243 FG_COMM=zsh run bash -c "$stub" _ "$MAIN" # nothing runs: the foreground is the shell
+    [ "$status" -eq 0 ]
+    run ! grep -q '^kill' "$LOG"
+    grep -qx 'tmux kill-pane -t %1' "$LOG"
+}
