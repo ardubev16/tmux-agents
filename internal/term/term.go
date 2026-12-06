@@ -9,14 +9,14 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
 )
 
 type Term struct {
-	emu  *vt.SafeEmulator
+	emu  *cvt.SafeEmulator
 	pty  *os.File
 	done chan struct{}
 }
@@ -30,7 +30,7 @@ func Start(cmd *exec.Cmd, width, height int, changed func()) (*Term, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Term{emu: vt.NewSafeEmulator(width, height), pty: p, done: make(chan struct{})}
+	t := &Term{emu: cvt.NewSafeEmulator(width, height), pty: p, done: make(chan struct{})}
 	go func() {
 		buf := make([]byte, 32<<10)
 		for {
