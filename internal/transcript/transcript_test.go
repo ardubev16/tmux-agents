@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 type m = map[string]any
@@ -120,6 +121,32 @@ func TestClaude(t *testing.T) {
 	blocks, _ := New(path).Blocks(100)
 	if got, want := blocks[2].Detail, "```\nfile_path: /a\n```\n\n````\nx ``` y\n````"; got != want {
 		t.Errorf("tool detail %q, want %q", got, want)
+	}
+}
+
+func TestSubagentsOfOmpAndClaudeSessions(t *testing.T) {
+	dir := t.TempDir()
+	write := func(path, content string, age time.Duration) {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(content), 0o644)
+		at := time.Now().Add(-age)
+		os.Chtimes(path, at, at)
+	}
+	write(filepath.Join(dir, "s", "Older.jsonl"), "", time.Hour)
+	write(filepath.Join(dir, "s", "changes.jsonl"), "", 0) // omp's tool log, not a subagent
+	claude := filepath.Join(dir, "s", "subagents", "agent-a.jsonl")
+	write(claude, `{"uuid":"1","parentUuid":null,"isSidechain":true,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"found it"}]}}`+"\n", time.Minute)
+	write(filepath.Join(dir, "s", "subagents", "agent-a.meta.json"), `{"description":"Find the bug"}`, 0)
+	var names []string
+	for _, s := range Subagents(filepath.Join(dir, "s.jsonl")) {
+		names = append(names, s.Name)
+	}
+	if want := []string{"Find the bug", "Older"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("subagents %q, want %q", names, want)
+	}
+	// A Claude Code subagent's entries are all sidechain: its own file shows them.
+	if got, want := all(t, claude), []string{"found it"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("subagent chat %q, want %q", got, want)
 	}
 }
 

@@ -192,14 +192,15 @@ type model struct {
 	send   func(tea.Msg)
 	focus  string // the pane the dashboard was opened over: highlighted on open when it runs an agent
 
-	all      []agent // as list_agents reports them; agents is what the filter lets through
-	agents   []agent
-	selected int
-	listTop  int // first visible row of the agent list
-	frame    int
-	closing  string // pane waiting for a second x to confirm closing it
-	git      string // the highlighted agent's branch and changes, for its context card (gitLine)
-	notice   string // an error to show until the next key
+	all       []agent // as list_agents reports them; agents is what the filter lets through
+	agents    []agent
+	selected  int
+	listTop   int // first visible row of the agent list
+	frame     int
+	closing   string     // pane waiting for a second x to confirm closing it
+	git       string     // the highlighted agent's branch and changes, for its context card (gitLine)
+	subagents []subagent // the highlighted agent's, newest first, for its context card
+	notice    string     // an error to show until the next key
 
 	// The per-second agent list and the git summary run in the background, so keys never wait for them.
 	loading    bool   // an agentsMsg is on its way
@@ -410,6 +411,7 @@ func (m *model) agentChanged() {
 		m.closing = ""
 	}
 	m.git = ""
+	m.pollSubagents()
 	m.wantChanges()
 	if m.stop != nil {
 		close(m.stop)
@@ -450,6 +452,40 @@ func (m *model) pollChat(force bool) {
 		blocks, more = m.transcript(a.transcript).Blocks(m.wanted)
 	}
 	m.chat.Update(blocks, m.liveBlocks(), m.writing(), more)
+}
+
+// subagent is where one of the highlighted agent's subagents stands.
+type subagent struct {
+	name     string
+	running  bool
+	step     string // its newest step (tool call or thinking) while it runs
+	modified time.Time
+}
+
+// pollSubagents reads the highlighted agent's subagents from their session files.
+func (m *model) pollSubagents() {
+	m.subagents = nil
+	a := m.agent()
+	if a == nil || a.transcript == "" {
+		return
+	}
+	for _, s := range transcript.Subagents(a.transcript) {
+		sub := subagent{name: s.Name, modified: s.Modified, running: true}
+		if blocks, _ := m.transcript(s.Path).Blocks(1); len(blocks) > 0 {
+			last := blocks[len(blocks)-1]
+			// omp's subagents end on their yield call, Claude Code's on their answer.
+			sub.running = last.Name != "yield" && (last.Markdown == "" || last.Prompt)
+			if sub.running && last.Icon != "" {
+				sub.step = strings.Join(strings.Fields(last.Icon+" "+last.Name+" "+last.Summary), " ")
+			}
+		}
+		// shortcut: a subagent killed before it finished shows as running until its file is 10 minutes old; read its
+		// state from the agent socket when that matters.
+		if time.Since(s.Modified) > 10*time.Minute {
+			sub.running, sub.step = false, ""
+		}
+		m.subagents = append(m.subagents, sub)
+	}
 }
 
 // liveBlocks is the in-progress reply (its thoughts as a step, then its text), then prompts the agent has queued
@@ -512,6 +548,9 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.frame++
 		if m.frame%3 == 0 {
 			m.pollChat(false)
+		}
+		if m.frame%fps == 0 {
+			m.pollSubagents()
 		}
 		// Not while replying or in lazygit: a reload could move the selection to another agent, which the reply
 		// would then go to.
@@ -639,7 +678,7 @@ var keybindings = []menuRow{
 	{"↑/k ↓/j", "previous/next agent", "", ""},
 	{"1-9", "agent by number", "", "Numbers follow the visible list: with a filter, they count the matching agents."},
 	{"n", "next needing you", "", "Highlights the next agent waiting for your input or finished while you were away, wrapping around. Each section lists the one waiting longest first."},
-	{"tab", "context card", "", "Shows the highlighted agent's context card in full in place of the list: your note, what the agent says it is doing and needs from you, and where its branch stands. j/k scroll it, tab or esc go back to the list."},
+	{"tab", "context card", "", "Shows the highlighted agent's context card in full in place of the list: your note, what the agent says it is doing and needs from you, its subagents and what each is on, and where its branch stands. j/k scroll it, tab or esc go back to the list."},
 	{"click", "highlight/expand", "", "In the list, highlights the agent. In the chat, expands or folds a thought or tool call to show all of it."},
 	{"enter", "switch to agent", "", ""},
 	{"ctrl+r", "reply", "", "Opens a reply box below the chat: enter sends it, ctrl+j adds a newline. For omp agents it starts from your half-typed prompt, and esc keeps what you wrote as that draft."},
@@ -1050,6 +1089,20 @@ func (m *model) card() []string {
 	if a.needs != "" {
 		addWrapped("needs", needsStyle, a.needs, "")
 	}
+	if len(m.subagents) > 0 {
+		running := 0
+		for _, s := range m.subagents {
+			if s.running {
+				running++
+			}
+		}
+		working := stateStyles["working"]
+		summary := dim.Render(fmt.Sprintf("%d done", len(m.subagents)-running))
+		if running > 0 {
+			summary = lipgloss.NewStyle().Foreground(working.color).Render(fmt.Sprintf("%s %d running", working.icon, running)) + dim.Render(" · ") + summary
+		}
+		add("agents", summary, "")
+	}
 	if m.git != "" {
 		add("git", m.git, "")
 	}
@@ -1102,6 +1155,23 @@ func (m *model) cardDetails() []string {
 	if a.doing == "" && a.needs == "" {
 		section("Status", dim, "none yet: the agent reports it at the end of its turn (omp's tmux_status tool; "+
 			"Claude Code gets the instruction at session start)")
+	}
+	if len(m.subagents) > 0 {
+		lines = append(lines, "", bold.Render(" Subagents"))
+		width := m.listWidth()
+		for _, s := range m.subagents {
+			style := stateStyles["done"]
+			if s.running {
+				style = stateStyles["working"]
+			}
+			line := " " + lipgloss.NewStyle().Foreground(style.color).Render(style.icon) + " " + s.name
+			if s.step != "" {
+				line += dim.Render(" · " + s.step)
+			}
+			age := " " + span(time.Since(s.modified))
+			line = ansi.Truncate(line, max(0, width-len(age)), "…")
+			lines = append(lines, line+strings.Repeat(" ", max(0, width-ansi.StringWidth(line)-len(age)))+dim.Render(age))
+		}
 	}
 	if m.git != "" {
 		lines = append(lines, "", bold.Render(" Git"), " "+m.git)

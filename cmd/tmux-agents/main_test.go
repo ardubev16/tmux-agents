@@ -79,6 +79,21 @@ func TestTabShowsTheCardInFullInPlaceOfTheList(t *testing.T) {
 	}
 }
 
+func TestCardCountsSubagentsAndTabListsThem(t *testing.T) {
+	m, _, _ := newModel(t, "")
+	press(m, "2")
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "agents ⦿ 1 running · 1 done") {
+		t.Fatalf("the card does not count the subagents:\n%s", view)
+	}
+	press(m, "tab")
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"⦿ Busy · ⚙ bash Running tests", "○ Find the bug"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the full card lacks %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestNumbersHighlightAgents(t *testing.T) {
 	m, _, _ := newModel(t, "")
 	press(m, "3")
@@ -272,6 +287,11 @@ func fakeMain(t *testing.T, socket string) (string, func() []string) {
 	}
 	session := filepath.Join(dir, "t.jsonl")
 	os.WriteFile(session, []byte(b.String()), 0o644)
+	// Its subagents: an omp one still on a tool call, a Claude Code one that answered.
+	os.MkdirAll(filepath.Join(dir, "t", "subagents"), 0o755)
+	os.WriteFile(filepath.Join(dir, "t", "Busy.jsonl"), []byte(`{"type":"message","id":"1","parentId":null,"message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"bash","arguments":{"i":"Running tests"}}]}}`+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "t", "subagents", "agent-a.jsonl"), []byte(`{"uuid":"1","parentUuid":null,"isSidechain":true,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"found it"}]}}`+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "t", "subagents", "agent-a.meta.json"), []byte(`{"description":"Find the bug"}`), 0o644)
 	log := filepath.Join(dir, "calls")
 	script := filepath.Join(dir, "main.sh")
 	os.WriteFile(script, []byte(fmt.Sprintf(`#!/usr/bin/env bash

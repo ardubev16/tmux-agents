@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -298,8 +299,9 @@ func rawText(n *html.Node) string {
 	return b.String()
 }
 
-func (e *entry) blocks() []Block {
-	if e.IsMeta || e.IsSidechain || e.Message == nil || (e.Type != "message" && e.Type != "user" && e.Type != "assistant") {
+// blocks are the entry's blocks; sidechain: the file is a subagent's, whose entries Claude Code marks as sidechain.
+func (e *entry) blocks(sidechain bool) []Block {
+	if e.IsMeta || e.IsSidechain && !sidechain || e.Message == nil || (e.Type != "message" && e.Type != "user" && e.Type != "assistant") {
 		return nil
 	}
 	role := e.Message.Role
@@ -373,13 +375,43 @@ func parse(data []byte) []*entry {
 
 type Transcript struct {
 	path       string
+	sidechain  bool // a Claude Code subagent's file
 	entries    map[string]*entry
 	leaf       string // last entry in the file: the tip of the active branch
 	start, end int64  // parsed byte range; both on line boundaries, -1 = nothing read yet
 }
 
 func New(path string) *Transcript {
-	return &Transcript{path: path, entries: map[string]*entry{}, start: -1, end: -1}
+	return &Transcript{path: path, sidechain: filepath.Base(filepath.Dir(path)) == "subagents", entries: map[string]*entry{}, start: -1, end: -1}
+}
+
+// Subagent is the session file of one of a session's subagents.
+type Subagent struct {
+	Path, Name string // Name: omp's task name, Claude Code's task description
+	Modified   time.Time
+}
+
+// Subagents lists the subagents of the session in path, newest first: omp keeps their session files in a folder
+// named after the session's, Claude Code in that folder's subagents folder, with a .meta.json beside each.
+func Subagents(path string) []Subagent {
+	dir := strings.TrimSuffix(path, ".jsonl")
+	omp, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	claude, _ := filepath.Glob(filepath.Join(dir, "subagents", "*.jsonl"))
+	var out []Subagent
+	for _, f := range append(omp, claude...) {
+		name := strings.TrimSuffix(filepath.Base(f), ".jsonl")
+		info, err := os.Stat(f)
+		if name == "changes" || err != nil { // changes.jsonl: omp's log of the session's tool calls
+			continue
+		}
+		var meta struct{ Description string }
+		if data, err := os.ReadFile(filepath.Join(dir, "subagents", name+".meta.json")); err == nil && json.Unmarshal(data, &meta) == nil && meta.Description != "" {
+			name = meta.Description
+		}
+		out = append(out, Subagent{Path: f, Name: name, Modified: info.ModTime()})
+	}
+	slices.SortFunc(out, func(a, b Subagent) int { return b.Modified.Compare(a.Modified) })
+	return out
 }
 
 // older parses the lines before t.start; false when the whole file is already parsed.
@@ -488,7 +520,7 @@ func (t *Transcript) Blocks(wanted int) ([]Block, bool) {
 		}
 		seen[key] = true
 		if !e.done {
-			e.shown, e.done = e.blocks(), true
+			e.shown, e.done = e.blocks(t.sidechain), true
 		}
 		chain = append(chain, e.shown)
 		for _, b := range e.shown {
