@@ -64,7 +64,7 @@ repos:
         additional_dependencies: ["@biomejs/biome@2.6.9"]
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 3824a44a60d51c3361c8b477a7e5b922115b9c92  # frozen: 44.263.1
+    rev: 39c9e7cbad423194612ce50ebb00bd43bec4b6e6  # frozen: 45.4.0
     hooks:
       - id: renovate-config-validator
         args: [--strict]
