@@ -81,21 +81,28 @@ var projectColorsFile = func() string {
 	return filepath.Join(dir, "tmux-agents", "project-colors")
 }()
 
+// readProjectColors is the saved project colors; for a project saved twice (by two dashboards at once), the last.
+func readProjectColors() map[string]int {
+	colors := map[string]int{}
+	data, _ := os.ReadFile(projectColorsFile) // missing: no project has a color yet
+	for _, line := range strings.Split(string(data), "\n") {
+		if p, i, ok := strings.Cut(line, "\t"); ok {
+			if n, err := strconv.Atoi(i); err == nil && n >= 0 && n < len(palette) {
+				colors[p] = n
+			}
+		}
+	}
+	return colors
+}
+
 // assignColors sets each agent's color: its project's, or for a new project the one fewest listed projects have.
 func assignColors(agents []agent) {
 	pc := &projectColors
 	pc.Lock()
 	defer pc.Unlock()
-	if pc.byProject == nil {
-		pc.byProject = map[string]int{}
-		data, _ := os.ReadFile(projectColorsFile) // missing: no project has a color yet
-		for _, line := range strings.Split(string(data), "\n") {
-			if p, i, ok := strings.Cut(line, "\t"); ok {
-				if n, err := strconv.Atoi(i); err == nil && n >= 0 && n < len(palette) {
-					pc.byProject[p] = n
-				}
-			}
-		}
+	// Another dashboard may have saved a color for a project this one has not seen: read the file again first.
+	if pc.byProject == nil || slices.ContainsFunc(agents, func(a agent) bool { _, ok := pc.byProject[a.project]; return !ok }) {
+		pc.byProject = readProjectColors()
 	}
 	used, counted := make([]int, len(palette)), map[string]bool{}
 	for _, a := range agents {
@@ -167,9 +174,12 @@ type agent struct {
 func (a agent) sharesDraft() bool { return a.socket != "" && a.state != "blocked" }
 
 type (
-	tickMsg    struct{}
-	termMsg    struct{} // lazygit's screen changed or it exited
-	agentsMsg  []agent  // list_agents, read in the background
+	tickMsg   struct{}
+	termMsg   struct{} // lazygit's screen changed or it exited
+	agentsMsg struct {
+		gen    int // listGen when it started loading
+		agents []agent
+	}
 	changesMsg struct{ dir, git string }
 	liveMsg    struct {
 		gen  int
@@ -193,6 +203,8 @@ type model struct {
 
 	// The per-second agent list and the git summary run in the background, so keys never wait for them.
 	loading    bool   // an agentsMsg is on its way
+	listGen    int    // bumped by reload, so a list that started loading before it is dropped
+	fetching   bool   // a changesMsg is on its way
 	changesDir string // folder whose git summary to fetch once the current update is done
 
 	filtering bool
@@ -274,6 +286,7 @@ func loadAgents(mainSh string) []agent {
 
 // reload reads the agent list right away, after something the user did changed it.
 func (m *model) reload() {
+	m.listGen++
 	m.all = loadAgents(m.mainSh)
 	m.applyFilter()
 	m.wantChanges()
@@ -286,12 +299,14 @@ func (m *model) wantChanges() {
 	}
 }
 
+// fetchChanges fetches the git summary asked for, one at a time, so slow git runs neither pile up nor arrive out
+// of order.
 func (m *model) fetchChanges() tea.Cmd {
 	dir := m.changesDir
-	m.changesDir = ""
-	if dir == "" {
+	if dir == "" || m.fetching {
 		return nil
 	}
+	m.changesDir, m.fetching = "", true
 	return func() tea.Msg { return changesMsg{dir, gitLine(dir)} }
 }
 
@@ -472,7 +487,7 @@ func (m *model) transcript(path string) *transcript.Transcript {
 
 func (m *model) scrollChat(delta int) {
 	m.chat.ScrollBy(delta)
-	if m.chat.AtTop() && m.chat.More {
+	if delta < 0 && m.chat.AtTop() && m.chat.More {
 		m.wanted += chatBlocks
 		m.pollChat(false)
 	}
@@ -502,18 +517,21 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		// would then go to.
 		if m.frame%fps == 0 && !m.replying && m.lazygit == nil && !m.loading {
 			m.loading = true
-			mainSh := m.mainSh
-			return tea.Batch(tick(), func() tea.Msg { return agentsMsg(loadAgents(mainSh)) })
+			mainSh, gen := m.mainSh, m.listGen
+			return tea.Batch(tick(), func() tea.Msg { return agentsMsg{gen, loadAgents(mainSh)} })
 		}
 		return tick()
 	case agentsMsg:
 		m.loading = false
-		if !m.replying && m.lazygit == nil { // either may have started while the list was loading
-			m.all = msg
+		// Not while replying or in lazygit, which may have started while the list was loading; nor a list older
+		// than a reload.
+		if !m.replying && m.lazygit == nil && msg.gen == m.listGen {
+			m.all = msg.agents
 			m.applyFilter()
 			m.wantChanges()
 		}
 	case changesMsg:
+		m.fetching = false
 		if a := m.agent(); a != nil && a.path == msg.dir {
 			m.git = msg.git
 		}
@@ -522,7 +540,9 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			return nil // from an agent no longer highlighted
 		}
 		if msg.live == nil {
+			// The agent hung up (e.g. it was killed mid-reply): drop what it was streaming.
 			m.live = agentsocket.Live{}
+			m.pollChat(true)
 			return nil
 		}
 		finished := m.live.Streaming && !msg.live.Streaming
@@ -573,6 +593,9 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			m.lazygit.Mouse(msg, x, y)
 		}
 		return nil
+	}
+	if m.menu != nil {
+		return nil // it covers the chat
 	}
 	switch msg.(type) {
 	case tea.MouseWheelMsg:
@@ -737,7 +760,9 @@ func (m *model) openPrompts() {
 	}
 	pane := a.pane
 	m.menu = &menu{title: "Prompts", rows: rows, sel: len(rows) - 1, pick: func(n int) {
-		// Load blocks back to the prompt, then put it at the top of the chat.
+		// Load blocks back to the prompt (counted from the end when the menu opened; more if the session grew since),
+		// then put it at the top of the chat.
+		m.wanted = max(m.wanted, len(all)-tasks[n])
 		for m.agent() != nil && m.agent().pane == pane {
 			m.pollChat(true)
 			if m.chat.ScrollTo(all[tasks[n]].Key) || !m.chat.More {
@@ -833,10 +858,13 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if a := m.agent(); a != nil {
 			draft := ""
 			if a.sharesDraft() {
+				// Unread, the draft would be replaced by whatever is typed here.
 				var reply struct{ Draft string }
-				if agentsocket.Request(a.socket, map[string]string{"op": "get_draft"}, &reply) == nil {
-					draft = reply.Draft
+				if agentsocket.Request(a.socket, map[string]string{"op": "get_draft"}, &reply) != nil {
+					m.notice = "could not read the agent's prompt: try again"
+					return nil
 				}
+				draft = reply.Draft
 			}
 			m.replying = true
 			m.reply.SetValue(draft)
@@ -955,8 +983,9 @@ func (m *model) replyKey(msg tea.KeyPressMsg) tea.Cmd {
 					return nil // keep the reply, so it is not lost
 				}
 				m.main("reply_agent", a.pane, "") // Enter submits the draft we just wrote
-			} else {
-				m.main("reply_agent", a.pane, m.reply.Value())
+			} else if exec.Command(m.mainSh, "reply_agent", a.pane, m.reply.Value()).Run() != nil {
+				m.notice = "could not type the reply into the agent's pane"
+				return nil // keep the reply, so it is not lost
 			}
 		}
 		m.closeReply()

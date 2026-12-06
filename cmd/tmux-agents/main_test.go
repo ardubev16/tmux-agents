@@ -37,6 +37,15 @@ func TestProjectsKeepTheirColor(t *testing.T) {
 	if again[0].color != agents[1].color {
 		t.Errorf("b got %q, before %q", again[0].color, agents[1].color)
 	}
+	// Another dashboard saved a color for a project this one has not seen yet: it is used, not picked again.
+	f, _ := os.OpenFile(projectColorsFile, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("/r/c\t5\n")
+	f.Close()
+	other := []agent{{project: "/r/c"}}
+	assignColors(other)
+	if other[0].color != palette[5] {
+		t.Errorf("c got %q, the other dashboard saved %q", other[0].color, palette[5])
+	}
 }
 
 func TestCardShowsYourNoteAndTheAgentsStatusAndEditsTheNote(t *testing.T) {
@@ -237,6 +246,7 @@ func fakeMain(t *testing.T, socket string) (string, func() []string) {
 	script := filepath.Join(dir, "main.sh")
 	os.WriteFile(script, []byte(fmt.Sprintf(`#!/usr/bin/env bash
 printf '%%s\n' "$*" >>'%[1]s'
+[[ $1 == "${FAKE_FAIL:-}" ]] && exit 1
 case "$1" in
 list_agents)
     printf '%%%%1\tblocked\ts:1.0\tclaude\t~/a\t\t\t\t%%s\n' "$(( $(date +%%s) - 180 ))"
@@ -383,11 +393,28 @@ func TestReplyContinuesTheAgentsDraft(t *testing.T) {
 	}
 }
 
-func TestReplyToAnUnreachableAgentIsKeptNotTypedIntoThePane(t *testing.T) {
-	m, _, calls := newModel(t, filepath.Join(t.TempDir(), "gone.sock"))
-	press(m, "down", "ctrl+r", "h", "i", "enter")
-	if contains(calls(), "reply_agent %2 hi") || !m.replying || m.reply.Value() != "hi" || m.notice == "" {
-		t.Errorf("replying=%v value=%q notice=%q calls %q", m.replying, m.reply.Value(), m.notice, calls())
+func TestReplyDoesNotOpenWithoutTheAgentsDraft(t *testing.T) {
+	m, _, _ := newModel(t, filepath.Join(t.TempDir(), "gone.sock"))
+	press(m, "down", "ctrl+r")
+	if m.replying || m.notice == "" {
+		t.Errorf("replying=%v notice=%q: typing here would replace the draft the agent could not report", m.replying, m.notice)
+	}
+}
+
+func TestAReplyThatCouldNotBeTypedIsKept(t *testing.T) {
+	t.Setenv("FAKE_FAIL", "reply_agent") // e.g. the pane closed while the reply was typed
+	m, _, _ := newModel(t, "")
+	press(m, "ctrl+r", "h", "i", "enter")
+	if !m.replying || m.reply.Value() != "hi" || m.notice == "" {
+		t.Errorf("replying=%v value=%q notice=%q", m.replying, m.reply.Value(), m.notice)
+	}
+}
+
+func TestAListOlderThanAReloadIsDropped(t *testing.T) {
+	m, _, _ := newModel(t, "")
+	m.Update(agentsMsg{m.listGen - 1, nil})
+	if len(m.agents) != 3 {
+		t.Errorf("a list loaded before the last reload replaced it: %d agents", len(m.agents))
 	}
 }
 
@@ -527,6 +554,20 @@ func TestLiveReplyAndQueuedPromptsStream(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(m.status()), "writing") {
 		t.Errorf("status %q", ansi.Strip(m.status()))
+	}
+	// The agent hangs up mid-reply (killed): what it was streaming goes.
+	conn := <-agent.subs
+	conn.Close()
+	for m.live.Streaming {
+		select {
+		case msg := <-msgs:
+			m.Update(msg)
+		case <-time.After(2 * time.Second):
+			t.Fatal("no end of the subscription")
+		}
+	}
+	if got := ansi.Strip(strings.Join(m.chat.Lines(), "\n")); strings.Contains(got, "streaming now") || strings.Contains(got, "also do this") {
+		t.Errorf("the dead reply is still shown:\n%s", got)
 	}
 }
 
