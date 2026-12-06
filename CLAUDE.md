@@ -46,8 +46,12 @@ Use [bats-core](https://github.com/bats-core/bats-core) (`bats`) for tests. See
 shell function or a script on `PATH` if needed) and assert on `$status`/`$output` from bats' `run`. Run
 with `bats tests/`.
 
-The dashboard is tested with `go test ./...`: transcript parsing, chat wrapping, and the model
+The dashboard is tested with `go test -race ./...`: transcript parsing, chat wrapping, and the model
 driven key by key against a fake `main.sh` and a fake agent socket (`cmd/tmux-agents/main_test.go`).
+
+The omp extension is tested with `node --test integrations/omp.test.ts` (node strips the types; no install): it
+runs against a fake `pi` and a stub `main.sh`, so it imports nothing outside node; take omp's own modules from
+`pi` (e.g. `pi.typebox`), not from imports.
 
 ## Releases
 

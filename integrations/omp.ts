@@ -7,7 +7,6 @@ import { rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Type } from "@sinclair/typebox";
 
 type Block = { type?: string; text?: string; thinking?: string };
 type Event = {
@@ -35,7 +34,19 @@ type Tool = {
     ctx?: Ctx,
   ): Promise<unknown>;
 };
-type Pi = { on(event: string, handler: (event: Event, ctx: Ctx) => unknown): void; registerTool(tool: Tool): void };
+
+// The TypeBox builder omp hands every extension (`pi.typebox`), so the file imports nothing outside node and runs
+// under plain node in the tests.
+type TypeBox = {
+  Object(properties: Record<string, unknown>): unknown;
+  String(options?: { description?: string }): unknown;
+  Optional(schema: unknown): unknown;
+};
+type Pi = {
+  on(event: string, handler: (event: Event, ctx: Ctx) => unknown): void;
+  registerTool(tool: Tool): void;
+  typebox: { Type: TypeBox };
+};
 
 // The tool's description alone does not get it called every turn, so this goes in the system prompt too.
 const statusInstruction =
@@ -64,6 +75,7 @@ export default function (pi: Pi): void {
   const global = globalThis as { tmuxAgents?: Shared };
   global.tmuxAgents ??= serve();
   const shared = global.tmuxAgents;
+  const { Type } = pi.typebox;
 
   // Sync keeps transitions ordered and survives the process exiting right after session_shutdown; tmux calls take ms.
   const run = (...args: string[]) => {
