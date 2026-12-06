@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -29,7 +29,7 @@ func TestRunsAProgramAndForwardsKeys(t *testing.T) {
 		}
 	}
 	waitFor("prompt", func() bool { return strings.Contains(term.View(), "ready") })
-	for _, k := range []tea.KeyMsg{{Type: tea.KeyRunes, Runes: []rune("h")}, {Type: tea.KeyRunes, Runes: []rune("i")}, {Type: tea.KeyEnter}} {
+	for _, k := range []tea.KeyPressMsg{{Code: 'h', Text: "h"}, {Code: 'i', Text: "i"}, {Code: tea.KeyEnter}} {
 		term.Key(k)
 	}
 	waitFor("answer", func() bool { return strings.Contains(ansi.Strip(term.View()), "got hi") })
@@ -52,7 +52,7 @@ func TestForwardsClicksTheWayTheProgramAskedFor(t *testing.T) {
 			t.Fatal("no prompt")
 		}
 	}
-	term.Mouse(tea.MouseMsg{X: 2, Y: 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}, 2, 1)
+	term.Mouse(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft}, 2, 1)
 	for want := `033   [   <   0   ;   3   ;   2   M`; !strings.Contains(ansi.Strip(term.View()), want); {
 		select {
 		case <-changed:

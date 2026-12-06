@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
@@ -85,88 +85,25 @@ func (t *Term) View() string {
 	return strings.Join(lines, "\n")
 }
 
-var keys = map[tea.KeyType]uv.Key{
-	tea.KeyEnter:     {Code: uv.KeyEnter},
-	tea.KeyTab:       {Code: uv.KeyTab},
-	tea.KeyShiftTab:  {Code: uv.KeyTab, Mod: uv.ModShift},
-	tea.KeyEsc:       {Code: uv.KeyEscape},
-	tea.KeyBackspace: {Code: uv.KeyBackspace},
-	tea.KeySpace:     {Code: uv.KeySpace, Text: " "},
-	tea.KeyUp:        {Code: uv.KeyUp},
-	tea.KeyDown:      {Code: uv.KeyDown},
-	tea.KeyRight:     {Code: uv.KeyRight},
-	tea.KeyLeft:      {Code: uv.KeyLeft},
-	tea.KeyShiftUp:   {Code: uv.KeyUp, Mod: uv.ModShift},
-	tea.KeyShiftDown: {Code: uv.KeyDown, Mod: uv.ModShift},
-	tea.KeyCtrlUp:    {Code: uv.KeyUp, Mod: uv.ModCtrl},
-	tea.KeyCtrlDown:  {Code: uv.KeyDown, Mod: uv.ModCtrl},
-	tea.KeyCtrlRight: {Code: uv.KeyRight, Mod: uv.ModCtrl},
-	tea.KeyCtrlLeft:  {Code: uv.KeyLeft, Mod: uv.ModCtrl},
-	tea.KeyHome:      {Code: uv.KeyHome},
-	tea.KeyEnd:       {Code: uv.KeyEnd},
-	tea.KeyPgUp:      {Code: uv.KeyPgUp},
-	tea.KeyPgDown:    {Code: uv.KeyPgDown},
-	tea.KeyDelete:    {Code: uv.KeyDelete},
-	tea.KeyInsert:    {Code: uv.KeyInsert},
-	tea.KeyF1:        {Code: uv.KeyF1},
-	tea.KeyF2:        {Code: uv.KeyF2},
-	tea.KeyF3:        {Code: uv.KeyF3},
-	tea.KeyF4:        {Code: uv.KeyF4},
-	tea.KeyF5:        {Code: uv.KeyF5},
-}
+// Key forwards a key press to the program.
+func (t *Term) Key(msg tea.KeyPressMsg) { t.emu.SendKey(uv.KeyPressEvent(msg)) }
 
-// Key forwards a key press to the program; keys it does not know are dropped.
-func (t *Term) Key(msg tea.KeyMsg) {
-	var mod uv.KeyMod
-	if msg.Alt {
-		mod = uv.ModAlt
-	}
-	switch k, ok := keys[msg.Type]; {
-	case msg.Paste:
-		t.emu.Paste(string(msg.Runes))
-	case ok:
-		k.Mod |= mod
-		t.emu.SendKey(uv.KeyPressEvent(k))
-	case msg.Type == tea.KeyRunes && len(msg.Runes) == 1:
-		t.emu.SendKey(uv.KeyPressEvent{Code: msg.Runes[0], Text: string(msg.Runes), Mod: mod})
-	case msg.Type == tea.KeyRunes:
-		t.emu.SendText(string(msg.Runes))
-	case msg.Type >= tea.KeyCtrlA && msg.Type <= tea.KeyCtrlZ:
-		t.emu.SendKey(uv.KeyPressEvent{Code: 'a' + rune(msg.Type-tea.KeyCtrlA), Mod: mod | uv.ModCtrl})
-	}
-}
-
-var buttons = map[tea.MouseButton]uv.MouseButton{
-	tea.MouseButtonLeft:       uv.MouseLeft,
-	tea.MouseButtonMiddle:     uv.MouseMiddle,
-	tea.MouseButtonRight:      uv.MouseRight,
-	tea.MouseButtonWheelUp:    uv.MouseWheelUp,
-	tea.MouseButtonWheelDown:  uv.MouseWheelDown,
-	tea.MouseButtonWheelLeft:  uv.MouseWheelLeft,
-	tea.MouseButtonWheelRight: uv.MouseWheelRight,
-}
+// Paste forwards pasted text, bracketed if the program asked for it.
+func (t *Term) Paste(text string) { t.emu.Paste(text) }
 
 // Mouse forwards a mouse event at (x, y), counted from the terminal's top-left corner. The emulator encodes
 // it the way the program asked for, and drops it if the program did not turn mouse reporting on.
 func (t *Term) Mouse(msg tea.MouseMsg, x, y int) {
-	m := uv.Mouse{X: x, Y: y, Button: buttons[msg.Button]}
-	if msg.Alt {
-		m.Mod |= uv.ModAlt
-	}
-	if msg.Ctrl {
-		m.Mod |= uv.ModCtrl
-	}
-	if msg.Shift {
-		m.Mod |= uv.ModShift
-	}
-	switch {
-	case tea.MouseEvent(msg).IsWheel():
-		t.emu.SendMouse(uv.MouseWheelEvent(m))
-	case msg.Action == tea.MouseActionPress:
+	m := uv.Mouse(msg.Mouse())
+	m.X, m.Y = x, y
+	switch msg.(type) {
+	case tea.MouseClickMsg:
 		t.emu.SendMouse(uv.MouseClickEvent(m))
-	case msg.Action == tea.MouseActionRelease:
+	case tea.MouseReleaseMsg:
 		t.emu.SendMouse(uv.MouseReleaseEvent(m))
-	default:
+	case tea.MouseWheelMsg:
+		t.emu.SendMouse(uv.MouseWheelEvent(m))
+	case tea.MouseMotionMsg:
 		t.emu.SendMouse(uv.MouseMotionEvent(m))
 	}
 }

@@ -8,6 +8,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,15 +20,15 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/ardubev16/tmux-agents/internal/agentsocket"
 	"github.com/ardubev16/tmux-agents/internal/chat"
 	"github.com/ardubev16/tmux-agents/internal/term"
 	"github.com/ardubev16/tmux-agents/internal/theme"
 	"github.com/ardubev16/tmux-agents/internal/transcript"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -41,7 +42,7 @@ var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 // Same glyphs and colors as the status bar counters, in the theme's colors.
 var stateStyles = map[string]struct {
 	icon  string
-	color lipgloss.Color
+	color color.Color
 }{
 	"done":    {"○", lipgloss.Color(theme.Current.Done)},
 	"working": {"⦿", lipgloss.Color(theme.Current.Working)},
@@ -66,7 +67,7 @@ var (
 var groups = map[string]string{"blocked": "Waiting", "done": "Idle", "": "Idle", "working": "Running"}
 
 // Distinct 256-color hues for project names.
-var palette = []lipgloss.Color{"39", "208", "170", "43", "148", "141"}
+var palette = []color.Color{lipgloss.Color("39"), lipgloss.Color("208"), lipgloss.Color("170"), lipgloss.Color("43"), lipgloss.Color("148"), lipgloss.Color("141")}
 
 // Each project (a repo and its worktrees) keeps the color it got first, saved in a file so it stays the same in
 // every dashboard and across restarts.
@@ -144,7 +145,7 @@ func project(dir string) string {
 }
 
 // idleColor goes from the theme's done color through its working color to its blocked one as an agent sits idle.
-func idleColor(idle time.Duration) lipgloss.Color {
+func idleColor(idle time.Duration) color.Color {
 	switch {
 	case idle < 15*time.Minute:
 		return lipgloss.Color(theme.Current.Done)
@@ -156,10 +157,10 @@ func idleColor(idle time.Duration) lipgloss.Color {
 
 type agent struct {
 	pane, state, target, command, path, transcript, socket, unread, title, project, note string
-	doing, needs                                                                         string         // the agent's own status
-	since                                                                                int64          // epoch seconds the state began, 0 = unknown
-	statusAt                                                                             int64          // epoch seconds of its status, 0 = none
-	color                                                                                lipgloss.Color // its project's
+	doing, needs                                                                         string      // the agent's own status
+	since                                                                                int64       // epoch seconds the state began, 0 = unknown
+	statusAt                                                                             int64       // epoch seconds of its status, 0 = none
+	color                                                                                color.Color // its project's
 }
 
 // A blocked agent shows a dialog, so a reply answers it instead of touching the draft.
@@ -246,7 +247,7 @@ func (m *model) Init() tea.Cmd {
 		m.selected = i
 		m.agentChanged()
 	}
-	return tea.Batch(tick(), m.fetchChanges())
+	return tea.Batch(tick(), m.fetchChanges(), tea.RequestBackgroundColor)
 }
 
 // loadAgents reads list_agents and each agent's session name; safe to run in the background.
@@ -486,6 +487,12 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
+	case tea.BackgroundColorMsg:
+		// The inputs' default styles depend on it (e.g. the reply's cursor line).
+		dark := msg.IsDark()
+		m.reply.SetStyles(textarea.DefaultStyles(dark))
+		m.filter.SetStyles(textinput.DefaultStyles(dark))
+		m.note.SetStyles(textinput.DefaultStyles(dark))
 	case tickMsg:
 		m.frame++
 		if m.frame%3 == 0 {
@@ -533,7 +540,13 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		}
 	case tea.MouseMsg:
 		return m.mouse(msg)
-	case tea.KeyMsg:
+	case tea.PasteMsg:
+		if m.lazygit != nil {
+			m.lazygit.Paste(msg.Content)
+			return nil
+		}
+		return m.edit(msg)
+	case tea.KeyPressMsg:
 		m.notice = ""
 		switch {
 		case m.lazygit != nil:
@@ -552,30 +565,34 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 }
 
 func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
+	mouse := msg.Mouse()
 	if m.lazygit != nil {
 		// lazygit sits right of the list, separator and a space, below the header and its rule.
-		x, y := msg.X-m.listWidth()-2, msg.Y-2
+		x, y := mouse.X-m.listWidth()-2, mouse.Y-2
 		if x >= 0 && y >= 0 && x < m.rightWidth() && y < m.chatHeight() {
 			m.lazygit.Mouse(msg, x, y)
 		}
 		return nil
 	}
-	switch msg.Button {
-	case tea.MouseButtonWheelUp:
-		m.scrollChat(-3)
-	case tea.MouseButtonWheelDown:
-		m.scrollChat(3)
-	case tea.MouseButtonLeft:
-		if msg.Action != tea.MouseActionPress || m.replying {
+	switch msg.(type) {
+	case tea.MouseWheelMsg:
+		switch mouse.Button {
+		case tea.MouseWheelUp:
+			m.scrollChat(-3)
+		case tea.MouseWheelDown:
+			m.scrollChat(3)
+		}
+	case tea.MouseClickMsg:
+		if mouse.Button != tea.MouseLeft || m.replying {
 			return nil
 		}
-		if msg.X < m.listWidth() && !m.cardOpen {
-			if _, owners := m.listRows(); msg.Y < m.listHeight() && m.listTop+msg.Y < len(owners) && owners[m.listTop+msg.Y] >= 0 {
-				m.selected = owners[m.listTop+msg.Y]
+		if mouse.X < m.listWidth() && !m.cardOpen {
+			if _, owners := m.listRows(); mouse.Y < m.listHeight() && m.listTop+mouse.Y < len(owners) && owners[m.listTop+mouse.Y] >= 0 {
+				m.selected = owners[m.listTop+mouse.Y]
 				m.agentChanged()
 			}
-		} else if msg.X >= m.listWidth()+2 {
-			m.chat.Toggle(msg.Y - 2) // the chat sits below the header and its rule
+		} else if mouse.X >= m.listWidth()+2 {
+			m.chat.Toggle(mouse.Y - 2) // the chat sits below the header and its rule
 		}
 	}
 	return nil
@@ -731,7 +748,7 @@ func (m *model) openPrompts() {
 	}}
 }
 
-func (m *model) key(msg tea.KeyMsg) tea.Cmd {
+func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if u := m.menu; u != nil {
 		switch msg.String() {
 		case "up", "k":
@@ -775,7 +792,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			m.noting = true
 			m.note.SetValue(a.note)
 			m.note.CursorEnd()
-			m.note.Width = max(1, m.listWidth()-cardLabel-1)
+			m.note.SetWidth(max(1, m.listWidth()-cardLabel-1))
 			return m.note.Focus()
 		}
 	case "up", "k":
@@ -874,7 +891,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 }
 
 // filterKey edits the filter while it has focus: enter keeps it, esc clears it, up/down still move.
-func (m *model) filterKey(msg tea.KeyMsg) tea.Cmd {
+func (m *model) filterKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
 		m.filter.SetValue("")
@@ -887,14 +904,11 @@ func (m *model) filterKey(msg tea.KeyMsg) tea.Cmd {
 	case "up", "down":
 		return m.key(msg)
 	}
-	var cmd tea.Cmd
-	m.filter, cmd = m.filter.Update(msg)
-	m.applyFilter()
-	return cmd
+	return m.edit(msg)
 }
 
 // noteKey edits the highlighted agent's note: enter saves it (empty removes it), esc leaves it as it was.
-func (m *model) noteKey(msg tea.KeyMsg) tea.Cmd {
+func (m *model) noteKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "enter":
 		if a := m.agent(); a != nil {
@@ -907,8 +921,21 @@ func (m *model) noteKey(msg tea.KeyMsg) tea.Cmd {
 		m.note.Blur()
 		return nil
 	}
+	return m.edit(msg)
+}
+
+// edit passes a key or a paste to the input being edited: the reply, the filter or the note.
+func (m *model) edit(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
-	m.note, cmd = m.note.Update(msg)
+	switch {
+	case m.replying:
+		m.reply, cmd = m.reply.Update(msg)
+	case m.filtering:
+		m.filter, cmd = m.filter.Update(msg)
+		m.applyFilter()
+	case m.noting:
+		m.note, cmd = m.note.Update(msg)
+	}
 	return cmd
 }
 
@@ -917,7 +944,7 @@ func (m *model) setDraft(a *agent, text string) bool {
 	return agentsocket.Request(a.socket, map[string]string{"op": "set_draft", "text": text}, &reply) == nil && reply.OK
 }
 
-func (m *model) replyKey(msg tea.KeyMsg) tea.Cmd {
+func (m *model) replyKey(msg tea.KeyPressMsg) tea.Cmd {
 	a := m.agent()
 	switch msg.String() {
 	case "enter":
@@ -945,9 +972,7 @@ func (m *model) replyKey(msg tea.KeyMsg) tea.Cmd {
 		m.closeReply()
 		return nil
 	}
-	var cmd tea.Cmd
-	m.reply, cmd = m.reply.Update(msg)
-	return cmd
+	return m.edit(msg)
 }
 
 func (m *model) closeReply() {
@@ -1226,7 +1251,14 @@ func (m *model) status() string {
 	return busy.Render(string(spinner[m.frame%len(spinner)]) + " " + doing)
 }
 
-func (m *model) View() string {
+func (m *model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
+}
+
+func (m *model) render() string {
 	if m.width == 0 {
 		return ""
 	}
@@ -1321,7 +1353,7 @@ func main() {
 	}
 	m := newDashboard(os.Args[1])
 	m.focus = os.Getenv("TMUX_AGENTS_FOCUS")
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	p := tea.NewProgram(m)
 	m.send = p.Send
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

@@ -14,12 +14,12 @@ import (
 	"github.com/ardubev16/tmux-agents/internal/theme"
 	"github.com/ardubev16/tmux-agents/internal/transcript"
 
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/ansi"
-	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	xansi "github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 )
 
 // Tool names and the detail's bar in the theme's colors, thoughts in italics.
@@ -87,30 +87,32 @@ func ompStyle(t theme.Theme) ansi.StyleConfig {
 }
 
 func newRenderer(width int) *glamour.TermRenderer {
-	// The terminal's theme: ANSI colors at most, so its colorscheme applies (NO_COLOR still turns them off).
-	profile := lipgloss.ColorProfile()
+	// Glamour renders full color and Bubble Tea downsamples it to the terminal. The terminal's theme gets its
+	// code highlighting in the 16 palette colors, and the rest reduced to them (paletteOnly), so its
+	// colorscheme applies.
+	formatter := "terminal16m"
 	if !theme.Current.Hex {
-		profile = max(profile, termenv.ANSI)
+		formatter = "terminal16"
 	}
-	options := []glamour.TermRendererOption{
+	r, err := glamour.NewTermRenderer(
 		glamour.WithStyles(ompStyle(theme.Current)),
-		glamour.WithColorProfile(profile),
+		glamour.WithChromaFormatter(formatter),
 		// Glamour does not count blockquote and list prefixes against the wrap width; leave room for them
 		// so prose wraps at word boundaries instead of being hard-wrapped below.
 		glamour.WithWordWrap(max(1, width-4)),
-	}
-	// Code highlighting at the same depth.
-	switch profile {
-	case termenv.ANSI:
-		options = append(options, glamour.WithChromaFormatter("terminal16"))
-	case termenv.TrueColor:
-		options = append(options, glamour.WithChromaFormatter("terminal16m"))
-	}
-	r, err := glamour.NewTermRenderer(options...)
+	)
 	if err != nil {
 		panic(err) // only fails on invalid options
 	}
 	return r
+}
+
+// paletteOnly reduces s's colors to the terminal's 16.
+func paletteOnly(s string) string {
+	var b strings.Builder
+	w := colorprofile.Writer{Forward: &b, Profile: colorprofile.ANSI}
+	_, _ = w.WriteString(s) // a strings.Builder does not fail
+	return b.String()
 }
 
 // render is renderLines (or promptLines) cached per text; the live tail changes on every update, so it is not
@@ -137,6 +139,8 @@ func (c *Chat) renderLines(markdown string, width int) []string {
 	out, err := c.renderer.Render(markdown)
 	if err != nil {
 		out = markdown
+	} else if !theme.Current.Hex {
+		out = paletteOnly(out)
 	}
 	var lines []string
 	for _, line := range strings.Split(strings.Trim(out, "\n"), "\n") {

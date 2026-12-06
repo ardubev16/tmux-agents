@@ -16,7 +16,7 @@ var (
 )
 
 // queryColors asks the terminal for its background and foreground (OSC 11 and 10; tmux answers for the pane).
-// termenv will not ask inside tmux, so it is done here, before Bubble Tea takes the terminal.
+// Asked here, before Bubble Tea takes the terminal, so prompts have their shade from the first frame.
 func queryColors() string {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {

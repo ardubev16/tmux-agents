@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -42,7 +42,7 @@ func TestProjectsKeepTheirColor(t *testing.T) {
 func TestCardShowsYourNoteAndTheAgentsStatusAndEditsTheNote(t *testing.T) {
 	m, _, calls := newModel(t, "")
 	press(m, "2") // the agent with a note and a status
-	view := ansi.Strip(m.View())
+	view := ansi.Strip(m.View().Content)
 	for _, want := range []string{"note   remember this", "doing  fixing the bug", "needs  pick a name"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("the card lacks %q:\n%s", want, view)
@@ -60,12 +60,12 @@ func TestCardShowsYourNoteAndTheAgentsStatusAndEditsTheNote(t *testing.T) {
 func TestTabShowsTheCardInFullInPlaceOfTheList(t *testing.T) {
 	m, _, _ := newModel(t, "")
 	press(m, "2", "tab")
-	view := ansi.Strip(m.View())
+	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "Needs from you") || !strings.Contains(view, "remember this") || strings.Contains(view, "Waiting") {
 		t.Fatalf("tab did not replace the list with the full card:\n%s", view)
 	}
 	press(m, "j", "tab")
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "Waiting") || m.selected != 1 {
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Waiting") || m.selected != 1 {
 		t.Errorf("tab did not go back to the list with the same agent highlighted:\n%s", view)
 	}
 }
@@ -86,37 +86,37 @@ func TestQuestionMarkListsKeybindingsInAFixedBoxWithTooltips(t *testing.T) {
 	m, _, _ := newModel(t, "")
 	press(m, "?")
 	titleRow := func() int {
-		for i, line := range strings.Split(ansi.Strip(m.View()), "\n") {
+		for i, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
 			if strings.Contains(line, "Keybindings") {
 				return i
 			}
 		}
-		t.Fatalf("? shows no keybindings:\n%s", ansi.Strip(m.View()))
+		t.Fatalf("? shows no keybindings:\n%s", ansi.Strip(m.View().Content))
 		return -1
 	}
 	row := titleRow()
 	// No tooltip for an obvious key: the box ends right after the list.
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "close") || !strings.Contains(strings.SplitAfter(view, "q/esc")[1], "╰") ||
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "close") || !strings.Contains(strings.SplitAfter(view, "q/esc")[1], "╰") ||
 		strings.Count(strings.Split(strings.SplitAfter(view, "q/esc")[1], "╰")[0], "\n") != 1 {
 		t.Errorf("an empty tooltip still shows:\n%s", view)
 	}
 	press(m, "j") // moves through the keys, not the agents
-	if !strings.Contains(ansi.Strip(m.View()), "Numbers follow the visible list") || titleRow() != row {
-		t.Errorf("1-9's tooltip missing or the box moved:\n%s", ansi.Strip(m.View()))
+	if !strings.Contains(ansi.Strip(m.View().Content), "Numbers follow the visible list") || titleRow() != row {
+		t.Errorf("1-9's tooltip missing or the box moved:\n%s", ansi.Strip(m.View().Content))
 	}
 	press(m, "j", "j", "j") // ctrl+r, the longest tooltip
 	if titleRow() != row {
-		t.Errorf("the box moved with a longer tooltip:\n%s", ansi.Strip(m.View()))
+		t.Errorf("the box moved with a longer tooltip:\n%s", ansi.Strip(m.View().Content))
 	}
 
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 14}) // too short for every key at once
 	for range keybindings {
 		press(m, "j")
 	}
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "q/esc") || strings.Contains(view, "↑/k ↓/j") {
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "q/esc") || strings.Contains(view, "↑/k ↓/j") {
 		t.Errorf("not scrolled to the last key:\n%s", view)
 	}
-	if cmd := m.key(tea.KeyMsg{Type: tea.KeyEsc}); cmd != nil || m.menu != nil || m.selected != 0 {
+	if cmd := m.key(tea.KeyPressMsg{Code: tea.KeyEscape}); cmd != nil || m.menu != nil || m.selected != 0 {
 		t.Errorf("esc should close the panel, not the dashboard; selected %d", m.selected)
 	}
 }
@@ -149,7 +149,7 @@ func TestPromptsListsTasksAndJumpsToOne(t *testing.T) {
 	m.agents[2].transcript, m.agents[2].state = session, "done"
 	press(m, "3", "p")
 
-	view := ansi.Strip(m.View())
+	view := ansi.Strip(m.View().Content)
 	for _, want := range []string{"Prompts  2/2", "2h ago  first task", "1h ago  second task"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("prompts list lacks %q:\n%s", want, view)
@@ -262,24 +262,24 @@ func newModel(t *testing.T, socket string) (*model, chan tea.Msg, func() []strin
 
 func press(m *model, keys ...string) {
 	for _, k := range keys {
-		var msg tea.KeyMsg
+		var msg tea.KeyPressMsg
 		switch k {
 		case "enter":
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
+			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
 		case "tab":
-			msg = tea.KeyMsg{Type: tea.KeyTab}
+			msg = tea.KeyPressMsg{Code: tea.KeyTab}
 		case "esc":
-			msg = tea.KeyMsg{Type: tea.KeyEsc}
+			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "down":
-			msg = tea.KeyMsg{Type: tea.KeyDown}
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
 		case "pgup":
-			msg = tea.KeyMsg{Type: tea.KeyPgUp}
+			msg = tea.KeyPressMsg{Code: tea.KeyPgUp}
 		case "ctrl+r":
-			msg = tea.KeyMsg{Type: tea.KeyCtrlR}
+			msg = tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
 		case "ctrl+j":
-			msg = tea.KeyMsg{Type: tea.KeyCtrlJ}
+			msg = tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}
 		default:
-			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+			msg = tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 		}
 		m.Update(msg)
 	}
@@ -472,7 +472,7 @@ func TestReplyGoesToTheAgentItWasOpenedFor(t *testing.T) {
 	for range fps {
 		m.Update(tickMsg{})
 	}
-	m.Update(tea.MouseMsg{X: 1, Y: 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m.Update(tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft})
 	press(m, "enter")
 	if got := calls(); !contains(got, "reply_agent %3 hi") || contains(got, "reply_agent %1 hi") {
 		t.Errorf("calls %q", got)
@@ -491,13 +491,13 @@ func TestTabRunsLazygitInPlaceOfTheChat(t *testing.T) {
 			case msg := <-msgs:
 				m.Update(msg)
 			case <-time.After(5 * time.Second):
-				t.Fatalf("no %s; view:\n%s", what, ansi.Strip(m.View()))
+				t.Fatalf("no %s; view:\n%s", what, ansi.Strip(m.View().Content))
 			}
 		}
 	}
 	press(m, "down", "g")
-	waitFor("lazygit", func() bool { return strings.Contains(m.View(), "stub-lazygit") })
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "Waiting") {
+	waitFor("lazygit", func() bool { return strings.Contains(m.View().Content, "stub-lazygit") })
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Waiting") {
 		t.Errorf("the agent list should stay next to lazygit:\n%s", view)
 	}
 	press(m, "enter") // goes to lazygit, which exits
@@ -532,7 +532,7 @@ func TestLiveReplyAndQueuedPromptsStream(t *testing.T) {
 
 func TestEnterSwitchesAndCloses(t *testing.T) {
 	m, _, calls := newModel(t, "")
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil || cmd() != tea.Quit() || !contains(calls(), "switch_agent %1") {
 		t.Errorf("calls %q", calls())
 	}
@@ -541,7 +541,7 @@ func TestEnterSwitchesAndCloses(t *testing.T) {
 func TestQClosesButTypesInAReply(t *testing.T) {
 	m, _, calls := newModel(t, "")
 	press(m, "ctrl+r", "q", "enter")
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if !contains(calls(), "reply_agent %1 q") || cmd == nil || cmd() != tea.Quit() {
 		t.Errorf("calls %q", calls())
 	}
@@ -563,10 +563,10 @@ func TestCloseNeedsConfirmation(t *testing.T) {
 func TestCtrlArrowsMoveByWordInTheReply(t *testing.T) {
 	m, _, _ := newModel(t, "")
 	press(m, "ctrl+r", "one two three")
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlLeft})
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlLeft})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModCtrl})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModCtrl})
 	press(m, "X")
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlRight})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModCtrl})
 	press(m, "Y")
 	if got := m.reply.Value(); got != "one Xtwo threeY" && got != "one XtwoY three" {
 		t.Errorf("reply %q", got)

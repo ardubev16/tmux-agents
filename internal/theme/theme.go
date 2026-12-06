@@ -5,7 +5,7 @@ package theme
 import (
 	"os"
 
-	"github.com/charmbracelet/glamour/ansi"
+	"charm.land/glamour/v2/ansi"
 )
 
 // Theme colors are lipgloss/glamour color strings: a palette index ("3"), "#rrggbb", or "" for the terminal's
