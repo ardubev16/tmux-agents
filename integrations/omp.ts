@@ -133,9 +133,16 @@ export default function (pi: Pi): void {
     if (shared.running && text && !/^[/!]/.test(text)) push({ queued: [...shared.live.queued, text] });
   });
   // A queued prompt reaches the agent with the next run (before_agent_start) or, steering, mid-run as a user message.
+  // That text may hold several queued prompts: each one found is cut from it, so it cannot match another one too.
   const delivered = (prompt: string) => {
-    const queued = shared.live.queued;
-    if (queued.some((q) => prompt.includes(q))) push({ queued: queued.filter((q) => !prompt.includes(q)) });
+    let rest = prompt;
+    const queued = shared.live.queued.filter((q) => {
+      const at = rest.indexOf(q);
+      if (at < 0) return true;
+      rest = rest.slice(0, at) + rest.slice(at + q.length);
+      return false;
+    });
+    if (queued.length < shared.live.queued.length) push({ queued });
   };
   on("before_agent_start", (event) => {
     delivered(event.prompt ?? "");
