@@ -2,13 +2,12 @@
 //
 // Glamour renders the Markdown; lines it cannot wrap (code, tables) are hard-wrapped, so nothing is cut.
 // Rendered blocks are cached per width, so appending a message or streaming the tail only renders what
-// changed. The owner passes only the newest blocks and asks for more when AtTop. The user's prompts show in a
-// box; steps (thinking, tool calls) as one line each, expanded to their detail while the agent is on them or
-// with Toggle.
+// changed. The owner passes only the newest blocks and asks for more when AtTop; the view stays on the same text
+// whatever is loaded in front or appended. The user's prompts show in a box; steps (thinking, tool calls) as one
+// line each, expanded to their detail while the agent is on them or with Toggle.
 package chat
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/ardubev16/tmux-agents/internal/theme"
@@ -174,27 +173,39 @@ func (c *Chat) SetSize(width, height int) {
 		c.width, c.cache, c.renderer = width, map[cacheKey]map[string][]string{}, newRenderer(width)
 	}
 	c.height = height
-	c.relayout(0)
+	c.relayout(c.top())
 }
 
 // Update replaces the content; nil blocks keep the current ones. writing: the agent is still on the last block.
 func (c *Chat) Update(blocks, live []transcript.Block, writing, more bool) {
-	prepended := 0
+	key, into := c.top()
 	if blocks != nil {
-		// Older blocks loaded in front: keep the view on the same text instead of jumping.
-		if old := c.Blocks; len(old) > 0 && len(blocks) > len(old) && slices.Equal(blocks[len(blocks)-len(old):], old) {
-			prepended = len(blocks) - len(old)
-		}
 		c.Blocks = blocks
 	}
 	c.Live, c.writing, c.More = live, writing, more
-	c.relayout(prepended)
+	c.relayout(key, into)
+}
+
+// top is the key of the block at the top of the view and how many lines into it the view starts (-1: on the
+// blank line above it), so the view can stay on the same text when blocks are loaded in front or drop off the
+// back. "" when the view shows only the live tail, which has no keys.
+func (c *Chat) top() (string, int) {
+	for i := c.offset; i < len(c.owners); i++ {
+		if o := c.owners[i]; o >= 0 && o < len(c.Blocks) {
+			first := i
+			for first > 0 && c.owners[first-1] == o {
+				first--
+			}
+			return c.Blocks[o].Key, c.offset - first
+		}
+	}
+	return "", 0
 }
 
 // Toggle expands or folds the step shown on line y of the view, keeping the view in place; false if there is none.
 func (c *Chat) Toggle(y int) bool {
 	i := c.offset + y
-	if y < 0 || i >= len(c.owners) || c.owners[i] < 0 || c.owners[i] >= len(c.Blocks) || c.Blocks[c.owners[i]].Icon == "" {
+	if y < 0 || y >= c.height || i >= len(c.owners) || c.owners[i] < 0 || c.owners[i] >= len(c.Blocks) || c.Blocks[c.owners[i]].Icon == "" {
 		return false
 	}
 	key := c.Blocks[c.owners[i]].Key
@@ -207,7 +218,7 @@ func (c *Chat) Toggle(y int) bool {
 		c.toggled[key] = true
 	}
 	offset := c.offset
-	c.relayout(0)
+	c.relayout("", 0)
 	c.offset = min(offset, c.maxOffset())
 	return true
 }
@@ -225,7 +236,9 @@ func (c *Chat) renderBlock(text string, width int, prompt, live bool) []string {
 	return c.renderLines(text, width)
 }
 
-func (c *Chat) relayout(prepended int) {
+// relayout lays the blocks out again, keeping the view at the bottom if it was there, else `into` lines into the
+// block with key (see top).
+func (c *Chat) relayout(key string, into int) {
 	if c.width <= 0 {
 		return
 	}
@@ -236,14 +249,10 @@ func (c *Chat) relayout(prepended int) {
 	}
 	var lines []string
 	var owners []int
-	shift := 0
 	for i, b := range blocks {
 		// Steps in a row stay together, one line each; other blocks get a blank line around them.
 		if len(lines) > 0 && (b.Icon == "" || blocks[i-1].Icon == "") {
 			lines, owners = append(lines, ""), append(owners, -1)
-		}
-		if i == prepended {
-			shift = len(lines)
 		}
 		live := i >= len(c.Blocks)
 		var add []string
@@ -263,30 +272,40 @@ func (c *Chat) relayout(prepended int) {
 		}
 	}
 	c.lines, c.owners = lines, owners
-	switch {
-	case follow:
+	if line := c.lineOf(key); follow {
 		c.offset = c.maxOffset()
-	case prepended > 0:
-		c.offset += shift
+	} else if line >= 0 {
+		c.offset = line + into
 	}
-	c.offset = min(c.offset, c.maxOffset())
+	c.offset = max(0, min(c.offset, c.maxOffset()))
+}
+
+// lineOf is the first line of the loaded block with key, -1 if there is none.
+func (c *Chat) lineOf(key string) int {
+	if key == "" {
+		return -1
+	}
+	for line, owner := range c.owners {
+		if owner >= 0 && owner < len(c.Blocks) && c.Blocks[owner].Key == key {
+			return line
+		}
+	}
+	return -1
 }
 
 func (c *Chat) ScrollBy(delta int) { c.offset = max(0, min(c.offset+delta, c.maxOffset())) }
 func (c *Chat) ScrollEnd()         { c.offset = c.maxOffset() }
-func (c *Chat) AtTop() bool        { return c.offset == 0 && len(c.lines) > c.height }
+func (c *Chat) AtTop() bool        { return c.offset == 0 }
 func (c *Chat) Lines() []string    { return c.lines }
 func (c *Chat) Offset() int        { return c.offset }
 
 // ScrollTo puts the first line of the block with key at the top of the view; false if no such block is loaded.
 func (c *Chat) ScrollTo(key string) bool {
-	for line, owner := range c.owners {
-		if owner >= 0 && owner < len(c.Blocks) && c.Blocks[owner].Key == key {
-			c.offset = min(line, c.maxOffset())
-			return true
-		}
+	line := c.lineOf(key)
+	if line >= 0 {
+		c.offset = min(line, c.maxOffset())
 	}
-	return false
+	return line >= 0
 }
 
 func (c *Chat) View() string {

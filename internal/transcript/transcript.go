@@ -70,6 +70,9 @@ type entry struct {
 		Content    json.RawMessage `json:"content"`    // a string or a list of parts
 		ToolCallID string          `json:"toolCallId"` // omp toolResult
 	} `json:"message"`
+
+	shown []Block // blocks(), kept once computed: an entry never changes, and the chain is walked on every poll
+	done  bool
 }
 
 func (e *entry) key() string    { return e.ID + e.UUID }
@@ -484,8 +487,15 @@ func (t *Transcript) Blocks(wanted int) ([]Block, bool) {
 			break
 		}
 		seen[key] = true
-		chain = append(chain, e.blocks())
-		count += len(chain[len(chain)-1])
+		if !e.done {
+			e.shown, e.done = e.blocks(), true
+		}
+		chain = append(chain, e.shown)
+		for _, b := range e.shown {
+			if b.resultOf == "" { // results go into their call's block
+				count++
+			}
+		}
 		key = e.parent()
 	}
 	out := []Block{}          // not nil, even for a session without messages yet: nil keeps the chat shown before

@@ -75,6 +75,10 @@ func TestOmpShowsOnlyTheActiveBranch(t *testing.T) {
 	if got, want := blocks[3].Detail, "```\ncommand: ls\n  -la\n```\n\n```\nfile list\n```"; got != want {
 		t.Errorf("tool detail %q, want %q", got, want)
 	}
+	// Results go into their call's block, so they do not count toward the blocks asked for.
+	if blocks, _ := New(path).Blocks(3); len(blocks) < 3 {
+		t.Errorf("asked for 3 blocks, got %d", len(blocks))
+	}
 }
 
 func TestOmpClearStartsOver(t *testing.T) {

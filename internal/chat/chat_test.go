@@ -12,7 +12,7 @@ import (
 func markdown(texts ...string) []transcript.Block {
 	var blocks []transcript.Block
 	for _, t := range texts {
-		blocks = append(blocks, transcript.Block{Markdown: t})
+		blocks = append(blocks, transcript.Block{Key: t, Markdown: t})
 	}
 	return blocks
 }
@@ -60,6 +60,26 @@ func TestOlderBlocksKeepTheViewInPlace(t *testing.T) {
 	c.Update(markdown(texts...), nil, false, false)
 	if got := ansi.Strip(c.Lines()[c.offset]); got != top {
 		t.Errorf("view jumped: top line %q, want %q", got, top)
+	}
+}
+
+func TestTheViewStaysOnItsTextWhileTheAgentWrites(t *testing.T) {
+	var c Chat
+	c.SetSize(40, 5)
+	var texts []string
+	for i := range 30 {
+		texts = append(texts, fmt.Sprintf("answer %d", i))
+	}
+	c.Update(markdown(texts[10:20]...), nil, false, true)
+	c.ScrollBy(-8) // reading back
+	top := ansi.Strip(c.View())
+	c.Update(markdown(texts[11:21]...), nil, false, true) // one appended, the oldest out of the newest blocks
+	if got := ansi.Strip(c.View()); got != top {
+		t.Errorf("view moved with an appended block:\n%s\nwant:\n%s", got, top)
+	}
+	c.Update(markdown(texts[0:22]...), nil, false, false) // older ones loaded while another was appended
+	if got := ansi.Strip(c.View()); got != top {
+		t.Errorf("view moved with older blocks loaded:\n%s\nwant:\n%s", got, top)
 	}
 }
 
