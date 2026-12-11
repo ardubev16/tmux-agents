@@ -57,7 +57,7 @@ repos:
       - id: markdownlint-cli2
 
   - repo: https://github.com/biomejs/pre-commit
-    rev: 53e7cebd064fffb1ad6fe11d5309e5348017ae32  # frozen: v2.6.9
+    rev: 3ca35879979221bf1f403d65f2243655a4da388f  # frozen: v2.6.10
     hooks:
       - id: biome-check
         types_or: [ts] # integrations/omp.ts; JSON and Markdown have their own checks
