@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/ardubev16/tmux-agents/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update github.com/charmbracelet/ultraviolet digest to 39a2990 ([#15](https://github.com/ardubev16/tmux-agents/issues/15)) ([04ba734](https://github.com/ardubev16/tmux-agents/commit/04ba7343ae1a50d011a047942e51d9d1a91ac410))
+
 ## [0.2.0](https://github.com/ardubev16/tmux-agents/compare/v0.1.0...v0.2.0) (2026-12-07)
 
 
