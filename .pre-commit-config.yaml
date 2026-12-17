@@ -46,7 +46,7 @@ repos:
       - id: shfmt # settings from .editorconfig
 
   - repo: https://github.com/golangci/golangci-lint
-    rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
+    rev: 4142a21e995c290ebc506d2009f7d12be660f01d  # frozen: v2.16.0
     hooks:
       - id: golangci-lint-full
       - id: golangci-lint-fmt
@@ -64,7 +64,7 @@ repos:
         additional_dependencies: ["@biomejs/biome@2.6.9"]
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: dcfe6c070b392ca9c9288a595e29539927b2cee6  # frozen: 45.17.1
+    rev: 8cb699d406b1dde1fb2259f22635196c4f069aec  # frozen: 45.25.3
     hooks:
       - id: renovate-config-validator
         args: [--strict]
