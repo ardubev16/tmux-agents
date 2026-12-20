@@ -134,7 +134,7 @@ func TestQuestionMarkListsKeybindingsInAFixedBoxWithTooltips(t *testing.T) {
 	}
 
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 14}) // too short for every key at once
-	for range keybindings {
+	for m.menu.sel < len(keybindings)-1 {
 		press(m, "j")
 	}
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "q/esc") || strings.Contains(view, "↑/k ↓/j") {
@@ -398,6 +398,18 @@ func TestOpensOnTheFocusedAgent(t *testing.T) {
 	m.Init()
 	if a := m.agent(); a == nil || a.pane != "%3" {
 		t.Errorf("highlighted %+v, want the focused pane %%3", a)
+	}
+}
+
+func TestUpDownWrapAround(t *testing.T) {
+	m, _, _ := newModel(t, "")
+	press(m, "up")
+	if last := len(m.agents) - 1; m.selected != last {
+		t.Errorf("up from the top selected %d, want the last agent %d", m.selected, last)
+	}
+	press(m, "down")
+	if m.selected != 0 {
+		t.Errorf("down from the bottom selected %d, want 0", m.selected)
 	}
 }
 

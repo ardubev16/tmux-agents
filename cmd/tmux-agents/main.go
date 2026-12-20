@@ -816,9 +816,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if u := m.menu; u != nil {
 		switch msg.String() {
 		case "up", "k":
-			u.sel = max(0, u.sel-1)
+			u.sel = (u.sel - 1 + len(u.rows)) % max(1, len(u.rows))
 		case "down", "j":
-			u.sel = min(len(u.rows)-1, u.sel+1)
+			u.sel = (u.sel + 1) % max(1, len(u.rows))
 		case "enter":
 			if u.pick != nil {
 				m.menu = nil
@@ -860,13 +860,13 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.note.Focus()
 		}
 	case "up", "k":
-		if m.selected > 0 {
-			m.selected--
+		if n := len(m.agents); n > 1 {
+			m.selected = (m.selected - 1 + n) % n
 			m.agentChanged()
 		}
 	case "down", "j":
-		if m.selected < len(m.agents)-1 {
-			m.selected++
+		if n := len(m.agents); n > 1 {
+			m.selected = (m.selected + 1) % n
 			m.agentChanged()
 		}
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
