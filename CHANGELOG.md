@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/ardubev16/tmux-agents/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **dashboard:** wrap up/down at the ends of the agent list and menus ([f645057](https://github.com/ardubev16/tmux-agents/commit/f6450576e1e5765dc7beba477bf21b0f1d21346b))
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#22](https://github.com/ardubev16/tmux-agents/issues/22)) ([10da48f](https://github.com/ardubev16/tmux-agents/commit/10da48f5c76eada9b995e3efb84df519feb03354))
+* **deps:** update all non-major dependencies ([#28](https://github.com/ardubev16/tmux-agents/issues/28)) ([0581e9a](https://github.com/ardubev16/tmux-agents/commit/0581e9ae8b423aa1aceffe6d26b0fdc6a935d8d4))
+* **deps:** update github.com/charmbracelet/ultraviolet digest to 39a2990 ([#15](https://github.com/ardubev16/tmux-agents/issues/15)) ([04ba734](https://github.com/ardubev16/tmux-agents/commit/04ba7343ae1a50d011a047942e51d9d1a91ac410))
+* **deps:** update github.com/charmbracelet/ultraviolet digest to 4a8c41a ([#29](https://github.com/ardubev16/tmux-agents/issues/29)) ([224df91](https://github.com/ardubev16/tmux-agents/commit/224df912b41c55b32ede4f99e61e7ab8fb2a433b))
+* **deps:** update module golang.org/x/net to v0.64.0 ([#21](https://github.com/ardubev16/tmux-agents/issues/21)) ([de4e64b](https://github.com/ardubev16/tmux-agents/commit/de4e64bddab694792f70f9b1f21b83a7a8f6b196))
+
 ## [0.2.0](https://github.com/ardubev16/tmux-agents/compare/v0.1.0...v0.2.0) (2026-12-07)
 
 
