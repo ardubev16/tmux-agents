@@ -57,14 +57,14 @@ repos:
       - id: markdownlint-cli2
 
   - repo: https://github.com/biomejs/pre-commit
-    rev: c5af139375d63013448d618854b2e095fedd2ed2  # frozen: v2.6.11
+    rev: 99de4085d81af3a663961cefebca004b631fcb10  # frozen: v2.6.12
     hooks:
       - id: biome-check
         types_or: [ts] # integrations/omp.ts; JSON and Markdown have their own checks
         additional_dependencies: ["@biomejs/biome@2.6.9"]
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 92294954fc8de33829d589d1788f483e76763ef3  # frozen: 45.44.5
+    rev: 57b2bb4ce43647f3c649e3cefc015dbf073854e3  # frozen: 45.53.0
     hooks:
       - id: renovate-config-validator
         args: [--strict]
